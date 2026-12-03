@@ -11,11 +11,11 @@
 // Enter your WiFi credentials
 // ===========================
 // using existing network
-const char *ssid = "wifi";
-const char *password = "pass";
+const char *ssid = "home_network";
+const char *password = "home_pass";
 
-//const char* ap_ssid = "school wifi";
-//const char* ap_pass = "school pass";
+//const char* ap_ssid = "school_network";
+//const char* ap_pass = "school_pass";
 
 void startCameraServer();
 void setupLedFlash();
