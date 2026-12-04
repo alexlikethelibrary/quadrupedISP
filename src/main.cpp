@@ -1,14 +1,15 @@
 #include <Arduino.h>
 
-  // state definitions
-  bool idle_state = true;
-  bool forward_state = false;
-  bool left_state = false;
-  bool right_state = false;
-  bool back_state = false;
-
-  bool turn_left_state = false;
-  bool turn_right_state = false;
+enum SystemState {
+  IDLE,
+  FORWARD,
+  BACKWARD,
+  TURN_LEFT,
+  TURN_RIGHT,
+  RESET,
+  WALK,
+  TROT
+};
 
   int motion_state;
 
