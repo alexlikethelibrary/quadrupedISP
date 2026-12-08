@@ -14,7 +14,7 @@ enum SystemState {
   int motion_state;
 
 void setup() {
-  motion_state = 0;
+  SystemState = 0;
   // put your setup code here, to run once:
   int result = myFunction(2, 3);
 }
@@ -32,6 +32,7 @@ void loop() {
 // checker
 // enumeration
 int checkMotionState(void){
+  if (input == range1) {return 1}
   if (input == range1) {return 1}
   else {motion_state = 0; return 0}
 }
