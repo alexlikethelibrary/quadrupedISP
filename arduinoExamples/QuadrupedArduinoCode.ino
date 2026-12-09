@@ -71,7 +71,7 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define TROT_C_TURN 15
 #define TROT_SPEED 200
 
-
+// did not add these to new code
 bool walkingEnabled = false;
 bool neutralEnabled = false;
 bool trotEnabled = false;
