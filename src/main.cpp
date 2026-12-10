@@ -90,6 +90,29 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define RESET_HOLD_TIME 12000
 #define RESET_OFF_TIME 500
 
+// Gait Parameters
+#define WALK_A_LIFT 20
+#define WALK_B_LIFT 20
+#define WALK_C_STEP 15
+#define WALK_C_TURN 15
+#define WALK_SPEED 250
+#define TROT_A_LIFT 20
+#define TROT_B_LIFT 20
+#define TROT_C_STEP 15
+#define TROT_C_TURN 15
+#define TROT_SPEED 200
+
+bool walkingEnabled = false;
+bool neutralEnabled = false;
+bool trotEnabled = false;
+bool receiverArmed = false;
+bool pcaReady = false;
+bool resetArmed = false;
+bool resetTimerActive = false;
+
+unsigned long resetStartTime = 0;
+
+
 // Motor channel arrays
 const int motorA[4] = {S1A, S2A, S3A, S4A};
 
@@ -226,7 +249,7 @@ void setLegC(int leg, float offset) {
 }
 
 // Determine C motor swing direction
-int getSwingDirection(int leg, Movement movement) {
+int getSwingDirection(int leg, SystemState movement) {
   if (movement == FORWARD) {return dirC[leg];}
   else if (movement == BACKWARD) {return -dirC[leg];}
   else if (movement == RIGHT) {return -1;}
@@ -235,7 +258,7 @@ int getSwingDirection(int leg, Movement movement) {
 }
 
 // Determine C motor step size
-int getStepSize(Movement movement, bool trot) {
+int getStepSize(SystemState movement, bool trot) {
   if (movement == FORWARD ||
       movement == BACKWARD) {
 
@@ -334,7 +357,7 @@ void disableAllServos() {
 // High level helper trot and walk functions
 // Main movement control function, uses lower level helpers 
 // Needs proper function annotation
-void updateGait(Movement movement, bool trot) {
+void updateGait(SystemState movement, bool trot) {
   unsigned long now = millis();
 
   // Wait for legs to finish lowering
@@ -406,18 +429,25 @@ void updateGait(Movement movement, bool trot) {
   }
 }
 
+// Gait based on rx left stick values
+// default is walking gait, defined in setup
+// checks if trot is enabled, if not, walking gait
+bool checkGaitTrot(int ch3Value) {
+  return ch3Value > GaitSensitivity;
+}
+
 // Secondary movement control functions
 // Called from state helpers, enters gait information into updateGait()
 // Movement functions, calls checkGaitTrot to determine type fo motion
-void moveForward() {updateGait(FORWARD, checkGaitTrot());}
-void moveBackward() {updateGait(BACKWARD, checkGaitTrot());}
-void moveRight() {updateGait(RIGHT, checkGaitTrot());}
-void moveLeft() {updateGait(LEFT, checkGaitTrot());}
+void moveForward(bool trot) { updateGait(FORWARD, trot); }
+void moveBackward(bool trot) { updateGait(BACKWARD, trot); }
+void moveRight(bool trot) { updateGait(RIGHT, trot); }
+void moveLeft(bool trot) { updateGait(LEFT, trot); }
 
 // State machine motion handlers
 // Need format explaination for each -- double check they are properly called
-void handleIdle(SystemState state){
-  if (SystemState == IDLE)
+void handleIdle(SystemState movement){
+  if (movement == IDLE)
   {
     printf("Starting idle handler");
     updateGait(IDLE, false);
@@ -426,52 +456,56 @@ void handleIdle(SystemState state){
   else return;
 }
 
-void handleForward(SystemState state, bool trot){
-  if (SystemState == FORWARD){
+void handleForward(SystemState movement, bool trot){
+  if (movement == FORWARD){
     printf("Starting forward handler");
     // print("Forward: handleForward"); //debugging
     moveForward(trot);
   }
-  else 
+  else {
     printf("exiting handleForward");
     return;
+  }
 }
 
-void handleBack(SystemState state, bool trot){
-  if (SystemState == BACKWARD){
+void handleBack(SystemState movement, bool trot){
+  if (movement == BACKWARD){
     printf("Starting backward handler");
     // print("Backawrd: handleBackward"); //debugging
     moveBackward(trot);
   }
-  else 
+  else {
     printf("exiting handleBackward");
     return;
+  }
 }
 
-void handleLeft(SystemState state, bool trot){
-  if (SystemState == LEFT){
+void handleLeft(SystemState movement, bool trot){
+  if (movement == LEFT){
     printf("Starting left handler");
-    moveLeft(tor);
+    moveLeft(trot);
   }
-  else 
+  else {
     printf("exiting handleLeft");
     return;
+  }
 }
 
-void handleRight(SystemState state, bool trot){
-    if (SystemState == RIGHT){
+void handleRight(SystemState movement, bool trot){
+    if (movement == RIGHT){
     printf("Starting right handler");
     moveRight(trot);
   }
-  else 
+  else {
     printf("exiting handleRight");
     return;
+  }
 }
 
 // Reset functions
 // Restart controller and PWM signals
 void handleReset(SystemState state, bool trot){
-  if (SystemState == RESET){
+  if (state == RESET){
     printf("Starting reset handler");
     Serial.println("SYSTEM RESET INITIATED");
     receiverArmed = false;
@@ -490,9 +524,10 @@ void handleReset(SystemState state, bool trot){
     Serial.flush();
     ESP.restart();
   }
-  else
+  else {
     printf("exiting handleReset");
     return;
+  }
 }
 
 // Check CH4 manual reset command
@@ -523,7 +558,7 @@ bool checkReset(int ch4, bool validReceiver) {
   }
   // Restart after continuous 12-second hold
   if (millis() - resetStartTime >= RESET_HOLD_TIME) {
-    resetSystem();
+    handleReset(RESET, false);
   }
   return true;
 }
@@ -532,7 +567,7 @@ bool checkReset(int ch4, bool validReceiver) {
 
 // Motion state based on rx right stick values
 // Checks if stick value is within assigned range and returns approproate state
-SystemState checkMotionState(int x, int y){
+SystemState checkMotionState(int x, int y, bool valid, bool armed, bool resetReq){
   if (!valid || !armed) {return IDLE;}
   // Stay safe in IDLE if signal is lost or unarmed
   if (resetReq) {return RESET;}
@@ -543,14 +578,7 @@ SystemState checkMotionState(int x, int y){
   return IDLE;
 }
 
-// Gait based on rx left stick values
-// default is walking gait, defined in setup
-// checks if trot is enabled, if not, walking gait
-bool checkGaitTrot(void){
-  return ch3 > GaitSensitivity;
-}
-
-void printMovement(Movement movement) {
+void printMovement(SystemState movement) {
   switch (movement) {
     case FORWARD:
       Serial.print("FORWARD");
@@ -620,9 +648,32 @@ void loop() {
     validCH3 &&
     validCH4;
 
-  // checkers
-  checkGaitTrot();
-  checkMotionState();
+  // 1. Check reset and gait
+  bool resetRequested = checkReset(ch4, receiverValid);
+  trotEnabled = checkGaitTrot(ch3);
+
+  // 2. Arming safety logic
+  if (!receiverValid || resetRequested) {
+    receiverArmed = false;
+  } else if (!receiverArmed &&
+             abs(ch1) <= StickSensitivity &&
+             abs(ch2) <= StickSensitivity &&
+             ch3 <= GaitSensitivity &&
+             ch4 <= ResetSensitivity) {
+    receiverArmed = true;
+  }
+
+  SystemState currentState = checkMotionState(ch1, ch2, receiverValid, receiverArmed, resetRequested);
+
+  if (walkingEnabled && pcaReady) {
+    switch (currentState) {
+      case IDLE:     handleIdle(currentState); break;
+      case FORWARD:  handleForward(currentState, trotEnabled); break;
+      case BACKWARD: handleBack(currentState, trotEnabled); break;
+      case LEFT:     handleLeft(currentState, trotEnabled); break;
+      case RIGHT:    handleRight(currentState, trotEnabled); break;
+      case RESET:    handleReset(currentState, trotEnabled); break;
+    }
 
 // Serial Monitor diagnostics
   if (millis() - lastSerialPrint >= 250) {
@@ -643,7 +694,7 @@ void loop() {
     Serial.print(trotEnabled ? "TROT" : "WALK");
 
     Serial.print(" | COMMAND: ");
-    printMovement(movement);
+    printMovement(currentState);
 
     Serial.print(" | RX: ");
     Serial.print(receiverValid ? "OK" : "LOST");
@@ -667,6 +718,6 @@ void loop() {
     Serial.println();
 
     lastSerialPrint = millis();
+    }
   }
-
 }
