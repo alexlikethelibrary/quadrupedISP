@@ -334,7 +334,6 @@ void disableAllServos() {
 // Main movement control function, uses lower level helpers 
 // Needs proper function annotation
 void updateGait(Movement movement, bool trot) {
-
   unsigned long now = millis();
 
   // Wait for legs to finish lowering
@@ -409,16 +408,16 @@ void updateGait(Movement movement, bool trot) {
 // Secondary movement control functions
 // Called from state helpers, enters gait information into updateGait()
 // Walking movement functions
-void walkForward() {updateGait(FORWARD, false);}
-void walkBackward() {updateGait(BACKWARD, false);}
-void walkRight() {updateGait(RIGHT, false);}
-void walkLeft() {updateGait(LEFT, false);}
+void walkForward() {updateGait(FORWARD, checkGaitTrot());}
+void walkBackward() {updateGait(BACKWARD, checkGaitTrot());}
+void walkRight() {updateGait(RIGHT, checkGaitTrot());}
+void walkLeft() {updateGait(LEFT, checkGaitTrot());}
 
 // Trotting movement functions
-void trotForward() {updateGait(FORWARD, true);}
-void trotBackward() {updateGait(BACKWARD, true);}
-void trotRight() {updateGait(RIGHT, true);}
-void trotLeft() {updateGait(LEFT, true);}
+void trotForward() {updateGait(FORWARD, checkGaitTrot());}
+void trotBackward() {updateGait(BACKWARD, checkGaitTrot());}
+void trotRight() {updateGait(RIGHT, checkGaitTrot());}
+void trotLeft() {updateGait(LEFT, checkGaitTrot());}
 
 // State machine motion handlers
 // Need format explaination for each -- double check they are properly called
@@ -426,50 +425,125 @@ void handleIdle(SystemState){
   if (SystemState == IDLE)
   {
     printf("Starting idle handler");
-    print(motion_state);
+    updateGait(IDLE, false);
     // idle code
   }
   else return;
 }
 
-void handleReset(SystemState){}
-// Restart controller and PWM signals
-void resetSystem() {
-  Serial.println("SYSTEM RESET INITIATED");
-  receiverArmed = false;
-  resetArmed = false;
-  resetTimerActive = false;
-  // Ensure lifted legs are commanded down
-  if (walkingEnabled && pcaReady) {
-    lowerSwingLegs();
-    delay(500);
+void handleForward(SystemState){
+  if (SystemState == FORWARD){
+    printf("Starting forward handler");
+    // print("Forward: handleForward"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting forward function
+      trotForward();
+    }
+    else {
+      // calls trotting forward function
+      walkForward();
+    }
   }
-  // Disable all PCA9685 PWM outputs
-  disableAllServos();
-  Serial.println("PWM SIGNALS DISABLED");
-  delay(RESET_OFF_TIME);
-  Serial.println("RESTARTING XIAO ESP32-S3");
-  Serial.flush();
-  ESP.restart();
+  else 
+    printf("exiting handleForward");
+    return;
 }
+
+void handleBack(SystemState){
+  if (SystemState == BACKWARD){
+    printf("Starting backward handler");
+    // print("Backawrd: handleBackward"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting Backward function
+      trotBackward();
+    }
+    else {
+      // calls walking Backward function
+      walkBackward();
+    }
+  }
+  else 
+    printf("exiting handleBackward");
+    return;
+}
+
+void handleLeft(SystemState){
+  if (SystemState == LEFT){
+    printf("Starting left handler");
+    // print("Left: handleLeft"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting Left function
+      trotLeft();
+    }
+    else {
+      // calls walking Left function
+      walkLeft();
+    }
+  }
+  else 
+    printf("exiting handleLeft");
+    return;
+}
+
+void handleRight(SystemState){
+    if (SystemState == RIGHT){
+    printf("Starting right handler");
+    // print("Right: handleRight"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting Right function
+      trotRight();
+    }
+    else {
+      // calls walking Right function
+      walkRight();
+    }
+  }
+  else 
+    printf("exiting handleRight");
+    return;
+}
+
+// Reset functions
+// Restart controller and PWM signals
+void handleReset(SystemState){
+  if (SystemState == RESET){
+    printf("Starting reset handler");
+    Serial.println("SYSTEM RESET INITIATED");
+    receiverArmed = false;
+    resetArmed = false;
+    resetTimerActive = false;
+    // Ensure lifted legs are commanded down
+    if (walkingEnabled && pcaReady) {
+      lowerSwingLegs();
+      delay(500);
+    }
+    // Disable all PCA9685 PWM outputs
+    disableAllServos();
+    Serial.println("PWM SIGNALS DISABLED");
+    delay(RESET_OFF_TIME);
+    Serial.println("RESTARTING XIAO ESP32-S3");
+    Serial.flush();
+    ESP.restart();
+  }
+  else
+    printf("exiting handleReset");
+    return;
+}
+
 // Check CH4 manual reset command
 bool checkReset(int ch4, bool validReceiver) {
   // Cancel reset if receiver signal is lost
   if (!validReceiver) {
-
     resetTimerActive = false;
     resetArmed = false;
     resetStartTime = 0;
-
     return false;
   }
   // Arm reset when CH4 is released
   if (ch4 <= ResetSensitivity) {
-
     resetArmed = true;
     resetTimerActive = false;
     resetStartTime = 0;
-
     return false;
   }
   // Prevent repeated resets after reboot
@@ -489,54 +563,9 @@ bool checkReset(int ch4, bool validReceiver) {
   return true;
 }
 
-
-void handleForward(SystemState){
-  if (SystemState == FORWARD){
-    printf("Starting forward handler");
-    // print("Forward: handleForward"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting forward function
-      trotForward();
-    }
-    else {
-      // calls trotting forward function
-      walkForward();
-    }
-  }
-  else 
-    printf("exiting handleForward");
-    return;
-}
-void handleBack(SystemState){
-  if (SystemState == BACKWARD){
-    printf("Starting backward handler");
-    // print("Backawrd: handleBackward"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting Backward function
-      trotBackward();
-    }
-    else {
-      // calls trotting Backward function
-      walkBackward();
-    }
-  }
-  else 
-    printf("exiting handleForward");
-    return;
-}
-
-void handleLeft(SystemState){
-
-}
-
-void handleRight(SystemState){}
-
-
-// Reset functions
-
-
 // checkers
-//Motion state based on rx right stick values
+
+// Motion state based on rx right stick values
 // Checks if stick value is within assigned range and returns approproate state
 SystemState checkMotionState(int x, int y){
   if (y > StickSensitivity && y > abs(x) + DiagonalTolerance) {return FORWARD}
