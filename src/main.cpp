@@ -2,16 +2,24 @@
 #include <Arduino.h>
 
 /* 
+---------Camera Code Outline---------
+Later alex issue
+
+---------Motion Code Outline---------
 Pin defs
-Code Outline:
 State setup
 Helper Functions for reading servo values
-
-
+Helper functions for defining servo motion
+Reset robot functions
 Helper functions for running states
 Checker function
 Setup()
 Loop()
+*/
+
+/*
+---------Code description---------
+Need to update!!
 */
 
 // For future adjustments, I think sofia can implement gaits by changing the checker to be reading imu values instead of the rx values
@@ -116,23 +124,32 @@ const int trotSequence[2][2] = {
   {1, 3}
 };
 
-// enumeration
+// Gait variables
+int gaitPhase = 0;
+int gaitStage = 0;
+
+bool activeTrot = false;
+bool stopping = false;
+
+bool lifted[4] = {false, false, false, false};
+
+unsigned long stageStart = 0;
+unsigned long lastSerialPrint = 0;
+
+// Enumeration State Definition
 enum SystemState {
   IDLE,
   FORWARD,
   BACKWARD,
   LEFT,
   RIGHT,
-  RESET//,
-  //WALK,
-  //TROT
+  RESET
 };
 
 SystemState activeMovement = IDLE;
 
 // Helper functions for reading servo values
 int readChannel(int pin, bool &valid) {
-
   unsigned long pulse = pulseIn(
     pin, HIGH, 30000
   );
@@ -143,86 +160,419 @@ int readChannel(int pin, bool &valid) {
   }
 
   valid = true;
-
-  return constrain(
-    map(pulse, 1000, 2000, -100, 100),
-    -100,
-    100
-  );
+  return constrain(map(pulse, 1000, 2000, -100, 100), -100, 100);
 }
 
 int angleToPulse(float angle) {
-
   angle = constrain(angle, 0.0f, 180.0f);
-
   return round(
     S_MIN + (angle / 180.0f) * (S_MAX - S_MIN)
   );
 }
 
 void setServoAngle(int ch, float angle) {
+  if (!pcaReady) {return;}
+  else {
+    int pulse = angleToPulse(angle);
+    pwm.setPWM(ch, 0, pulse);
+  }
+}
 
+// Lower level helper trot and walk functions
+// Used by main movement control function updateGait(), individual leg control
+void setAllNeutral() {
+  for (int leg = 0; leg < 4; leg++) {
+    setServoAngle(motorA[leg], homeA[leg]);
+    setServoAngle(motorB[leg], homeB[leg]);
+    setServoAngle(motorC[leg], homeC[leg]);
+
+    cOffset[leg] = 0;
+    lifted[leg] = false;
+  }
+}
+
+// Lift individual leg
+void liftLeg(int leg, int aLift, int bLift) {
+  setServoAngle(
+    motorA[leg],
+    homeA[leg] + aLift * dirA[leg]
+  );
+
+  setServoAngle(
+    motorB[leg],
+    homeB[leg] + bLift * dirB[leg]
+  );
+
+  lifted[leg] = true;
+}
+
+// Lower individual leg
+void lowerLeg(int leg) {
+  setServoAngle(motorA[leg], homeA[leg]);
+  setServoAngle(motorB[leg], homeB[leg]);
+
+  lifted[leg] = false;
+}
+
+// Set C motor relative to calibrated home
+void setLegC(int leg, float offset) {
+  cOffset[leg] = offset;
+
+  setServoAngle(
+    motorC[leg],
+    homeC[leg] + offset
+  );
+}
+
+// Determine C motor swing direction
+int getSwingDirection(int leg, Movement movement) {
+  if (movement == FORWARD) {return dirC[leg];}
+  else if (movement == BACKWARD) {return -dirC[leg];}
+  else if (movement == RIGHT) {return -1;}
+  else if (movement == LEFT) {return 1;}
+  return 0;
+}
+
+// Determine C motor step size
+int getStepSize(Movement movement, bool trot) {
+  if (movement == FORWARD ||
+      movement == BACKWARD) {
+
+    return trot ? TROT_C_STEP : WALK_C_STEP;
+  }
+  return trot ? TROT_C_TURN : WALK_C_TURN;
+}
+
+// Determine whether a leg is swinging
+bool isSwingLeg(int leg) {
+  if (activeTrot) {
+    return leg == trotSequence[gaitPhase][0] ||
+           leg == trotSequence[gaitPhase][1];
+  }
+
+  return leg == walkSequence[gaitPhase];
+}
+
+// Lift the active leg or diagonal pair
+void liftSwingLegs() {
+  int aLift = activeTrot ?
+    TROT_A_LIFT : WALK_A_LIFT;
+
+  int bLift = activeTrot ?
+    TROT_B_LIFT : WALK_B_LIFT;
+
+  for (int leg = 0; leg < 4; leg++) {
+    if (isSwingLeg(leg)) {
+      liftLeg(leg, aLift, bLift);
+    }
+  }
+}
+
+// Swing lifted legs and push with grounded legs
+void moveSwingLegs() {
+
+  int stepSize = getStepSize(
+    activeMovement,
+    activeTrot
+  );
+
+  int supportPhases = activeTrot ? 1 : 3;
+
+  float pushIncrement = (2.0f * stepSize) / supportPhases;
+
+  for (int leg = 0; leg < 4; leg++) {
+    int direction = getSwingDirection(
+      leg,
+      activeMovement
+    );
+
+    // Move lifted legs to swing endpoint
+    if (isSwingLeg(leg)) {
+      setLegC(
+        leg,
+        stepSize * direction
+      );
+    }
+
+    // Move grounded legs incrementally
+    else {
+      float nextOffset =
+        cOffset[leg] - pushIncrement * direction;
+
+      nextOffset = constrain(
+        nextOffset,
+        -(float)stepSize,
+        (float)stepSize
+        );
+
+      setLegC(leg, nextOffset);
+    }
+  }
+}
+
+// Lower all currently lifted legs
+void lowerSwingLegs() {
+  for (int leg = 0; leg < 4; leg++) {
+    if (lifted[leg]) {
+      lowerLeg(leg);
+    }
+  }
+}
+
+// Disable all servos
+void disableAllServos() {
   if (!pcaReady) {
     return;
   }
 
-  int pulse = angleToPulse(angle);
-
-  pwm.setPWM(ch, 0, pulse);
+  for (int ch = 0; ch < 16; ch++) {
+    pwm.setPWM(ch, 0, 4096);
+  }
 }
 
-// Helper functions for running servo motion
+// High level helper trot and walk functions
+// Main movement control function, uses lower level helpers 
+// Needs proper function annotation
+void updateGait(Movement movement, bool trot) {
 
+  unsigned long now = millis();
+
+  // Wait for legs to finish lowering
+  if (stopping) {
+    int phaseDelay = activeTrot ?
+      TROT_SPEED : WALK_SPEED;
+    if (now - stageStart < phaseDelay) {
+      return;
+    }
+    stopping = false;
+    activeMovement = IDLE;
+    gaitPhase = 0;
+    gaitStage = 0;
+  }
+  // Stop locomotion
+  if (movement == IDLE) {
+    if (activeMovement != IDLE) {
+      lowerSwingLegs();
+      stopping = true;
+      stageStart = now;
+    }
+    return;
+  }
+
+  // Start new gait
+  if (activeMovement == IDLE) {
+    activeMovement = movement;
+    activeTrot = trot;
+    gaitPhase = 0;
+    gaitStage = 0;
+  }
+
+  int phaseDelay = activeTrot ?
+    TROT_SPEED : WALK_SPEED;
+  // Stage 0 - Lift
+  if (gaitStage == 0) {
+    // Change gait or direction between steps
+    if (movement != activeMovement ||
+        trot != activeTrot) {
+      activeMovement = movement;
+      activeTrot = trot;
+      gaitPhase = 0;
+    }
+    liftSwingLegs();
+    stageStart = now;
+    gaitStage = 1;
+  }
+  // Stage 1 - Swing and push
+  else if (gaitStage == 1 && now - stageStart >= phaseDelay) {
+    moveSwingLegs();
+
+    stageStart = now;
+    gaitStage = 2;
+  }
+  // Stage 2 - Lower
+  else if (gaitStage == 2 && now - stageStart >= phaseDelay) {
+    lowerSwingLegs();
+    stageStart = now;
+    gaitStage = 3;
+  }
+  // Stage 3 - Advance to next leg or pair
+  else if (gaitStage == 3 && now - stageStart >= phaseDelay) {
+    gaitPhase++;
+    int totalPhases = activeTrot ? 2 : 4;
+    if (gaitPhase >= totalPhases) {
+      gaitPhase = 0;
+    }
+    gaitStage = 0;
+  }
+}
+
+// Secondary movement control functions
+// Called from state helpers, enters gait information into updateGait()
+// Walking movement functions
+void walkForward() {updateGait(FORWARD, false);}
+void walkBackward() {updateGait(BACKWARD, false);}
+void walkRight() {updateGait(RIGHT, false);}
+void walkLeft() {updateGait(LEFT, false);}
+
+// Trotting movement functions
+void trotForward() {updateGait(FORWARD, true);}
+void trotBackward() {updateGait(BACKWARD, true);}
+void trotRight() {updateGait(RIGHT, true);}
+void trotLeft() {updateGait(LEFT, true);}
 
 // State machine motion handlers
-void handleIdle(){
-  if (motion_state == 0)
+// Need format explaination for each -- double check they are properly called
+void handleIdle(SystemState){
+  if (SystemState == IDLE)
   {
     printf("Starting idle handler");
     print(motion_state);
     // idle code
   }
-  
+  else return;
 }
 
-void handleReset(void){}
-
-void handleForward(void){
-  if (motion_state == 1){
-    printf("Starting forward handler")
-    print(motion_state);
-    // code to go forward
-    // use original code structure and motion functions
+void handleReset(SystemState){}
+// Restart controller and PWM signals
+void resetSystem() {
+  Serial.println("SYSTEM RESET INITIATED");
+  receiverArmed = false;
+  resetArmed = false;
+  resetTimerActive = false;
+  // Ensure lifted legs are commanded down
+  if (walkingEnabled && pcaReady) {
+    lowerSwingLegs();
+    delay(500);
   }
-  else {exit} //double check this is correct usage of exit command or if should be other command
+  // Disable all PCA9685 PWM outputs
+  disableAllServos();
+  Serial.println("PWM SIGNALS DISABLED");
+  delay(RESET_OFF_TIME);
+  Serial.println("RESTARTING XIAO ESP32-S3");
+  Serial.flush();
+  ESP.restart();
+}
+// Check CH4 manual reset command
+bool checkReset(int ch4, bool validReceiver) {
+  // Cancel reset if receiver signal is lost
+  if (!validReceiver) {
+
+    resetTimerActive = false;
+    resetArmed = false;
+    resetStartTime = 0;
+
+    return false;
+  }
+  // Arm reset when CH4 is released
+  if (ch4 <= ResetSensitivity) {
+
+    resetArmed = true;
+    resetTimerActive = false;
+    resetStartTime = 0;
+
+    return false;
+  }
+  // Prevent repeated resets after reboot
+  if (!resetArmed) {
+    return true;
+  }
+  // Start reset countdown
+  if (!resetTimerActive) {
+    resetTimerActive = true;
+    resetStartTime = millis();
+    Serial.println("RESET COUNTDOWN STARTED");
+  }
+  // Restart after continuous 12-second hold
+  if (millis() - resetStartTime >= RESET_HOLD_TIME) {
+    resetSystem();
+  }
+  return true;
 }
 
-void handleLeft(){}
 
-void handleRight(){}
+void handleForward(SystemState){
+  if (SystemState == FORWARD){
+    printf("Starting forward handler");
+    // print("Forward: handleForward"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting forward function
+      trotForward();
+    }
+    else {
+      // calls trotting forward function
+      walkForward();
+    }
+  }
+  else 
+    printf("exiting handleForward");
+    return;
+}
+void handleBack(SystemState){
+  if (SystemState == BACKWARD){
+    printf("Starting backward handler");
+    // print("Backawrd: handleBackward"); //debugging
+    if (checkGaitTrot()){
+      // calls trotting Backward function
+      trotBackward();
+    }
+    else {
+      // calls trotting Backward function
+      walkBackward();
+    }
+  }
+  else 
+    printf("exiting handleForward");
+    return;
+}
 
-void handleBack(){}
+void handleLeft(SystemState){
+
+}
+
+void handleRight(SystemState){}
+
+
+// Reset functions
+
 
 // checkers
-//Motion state based on rz right stick values
-int checkMotionState(void){
-  if (input == range1) {return 1}
-  if (input == range2) {return 2}
-  else {motion_state = 0; return 0}
+//Motion state based on rx right stick values
+// Checks if stick value is within assigned range and returns approproate state
+SystemState checkMotionState(int x, int y){
+  if (y > StickSensitivity && y > abs(x) + DiagonalTolerance) {return FORWARD}
+  else if (y < -StickSensitivity && -y > abs(x) + DiagonalTolerance) {return BACKWARD}
+  else if (x < -StickSensitivity && -x > abs(y) + DiagonalTolerance) {return LEFT}
+  else if (x > StickSensitivity && x > abs(y) + DiagonalTolerance) {return RIGHT}
+  else if (!receiverValid || !receiverArmed ||resetRequested) {return RESET}
+  else {return IDLE}
 }
-/*
-  if(checkMotionState = 1){handleFoward()}
-  if(checkMotionState = 2){handleBack()}
-  if(checkMotionState = 3){handleLeft()}
-  if(checkMotionState = 4){handleRight()}
-  if(checkMotionState = 5){handleReset()}
-  else {handleIdle()}
-*/
 
-//Gait based on rx left stick values
-void checkGaitType(void){
-  if (input == range1) {gait = trot}
-  else {gait = walk}
+// Gait based on rx left stick values
+// default is walking gait, defined in setup
+// checks if trot is enabled, if not, walking gait
+bool checkGaitTrot(void){
+  if (ch3 > GaitSensitivity) {return true}
+  else {return false}
+}
+
+void printMovement(Movement movement) {
+  switch (movement) {
+    case FORWARD:
+      Serial.print("FORWARD");
+      break;
+    case BACKWARD:
+      Serial.print("BACKWARD");
+      break;
+    case RIGHT:
+      Serial.print("RIGHT");
+      break;
+    case LEFT:
+      Serial.print("LEFT");
+      break;
+    default:
+      Serial.print("NEUTRAL");
+      break;
+  }
 }
 
 // System initialization
@@ -259,7 +609,7 @@ void setup() {
 // Main loop
 // This will be notably different
 void loop() {
-bool validCH1;
+  bool validCH1;
   bool validCH2;
   bool validCH3;
   bool validCH4;
@@ -275,8 +625,53 @@ bool validCH1;
     validCH3 &&
     validCH4;
 
-checkGaitType();
+  // checkers
+  checkGaitType();
+  checkMotionState();
 
-checkMotionState();
-  // State Machine setup
+// Serial Monitor diagnostics
+  if (millis() - lastSerialPrint >= 250) {
+
+    Serial.print("CH1: ");
+    Serial.print(ch1);
+
+    Serial.print(" | CH2: ");
+    Serial.print(ch2);
+
+    Serial.print(" | CH3: ");
+    Serial.print(ch3);
+
+    Serial.print(" | CH4: ");
+    Serial.print(ch4);
+
+    Serial.print(" | GAIT: ");
+    Serial.print(trotEnabled ? "TROT" : "WALK");
+
+    Serial.print(" | COMMAND: ");
+    printMovement(movement);
+
+    Serial.print(" | RX: ");
+    Serial.print(receiverValid ? "OK" : "LOST");
+
+    Serial.print(" | ARMED: ");
+    Serial.print(receiverArmed ? "YES" : "NO");
+    if (resetTimerActive) {
+
+      unsigned long elapsed =
+        millis() - resetStartTime;
+
+      Serial.print(" | RESET: ");
+      Serial.print(elapsed / 1000.0, 1);
+
+      Serial.print(" / ");
+      Serial.print(RESET_HOLD_TIME / 1000);
+
+      Serial.print(" s");
+    }
+
+    Serial.println();
+
+    lastSerialPrint = millis();
+  }
+
 }

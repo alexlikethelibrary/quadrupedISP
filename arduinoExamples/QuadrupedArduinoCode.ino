@@ -279,8 +279,9 @@ void setLegC(int leg, float offset) {
   );
 }
 
-
+// takes in x and y of joystick, returns state
 // Determine movement from joystick position
+// refactored heavily into new statemachine method
 Movement getMovement(int x, int y) {
 
   // Forward
