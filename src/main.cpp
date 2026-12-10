@@ -1,5 +1,6 @@
 #include <Wire.h>
 #include <Arduino.h>
+#include <Adafruit_PWMServoDriver.h>
 
 /* 
 ---------Camera Code Outline---------
@@ -407,21 +408,15 @@ void updateGait(Movement movement, bool trot) {
 
 // Secondary movement control functions
 // Called from state helpers, enters gait information into updateGait()
-// Walking movement functions
-void walkForward() {updateGait(FORWARD, checkGaitTrot());}
-void walkBackward() {updateGait(BACKWARD, checkGaitTrot());}
-void walkRight() {updateGait(RIGHT, checkGaitTrot());}
-void walkLeft() {updateGait(LEFT, checkGaitTrot());}
-
-// Trotting movement functions
-void trotForward() {updateGait(FORWARD, checkGaitTrot());}
-void trotBackward() {updateGait(BACKWARD, checkGaitTrot());}
-void trotRight() {updateGait(RIGHT, checkGaitTrot());}
-void trotLeft() {updateGait(LEFT, checkGaitTrot());}
+// Movement functions, calls checkGaitTrot to determine type fo motion
+void moveForward() {updateGait(FORWARD, checkGaitTrot());}
+void moveBackward() {updateGait(BACKWARD, checkGaitTrot());}
+void moveRight() {updateGait(RIGHT, checkGaitTrot());}
+void moveLeft() {updateGait(LEFT, checkGaitTrot());}
 
 // State machine motion handlers
 // Need format explaination for each -- double check they are properly called
-void handleIdle(SystemState){
+void handleIdle(SystemState state){
   if (SystemState == IDLE)
   {
     printf("Starting idle handler");
@@ -431,72 +426,42 @@ void handleIdle(SystemState){
   else return;
 }
 
-void handleForward(SystemState){
+void handleForward(SystemState state, bool trot){
   if (SystemState == FORWARD){
     printf("Starting forward handler");
     // print("Forward: handleForward"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting forward function
-      trotForward();
-    }
-    else {
-      // calls trotting forward function
-      walkForward();
-    }
+    moveForward(trot);
   }
   else 
     printf("exiting handleForward");
     return;
 }
 
-void handleBack(SystemState){
+void handleBack(SystemState state, bool trot){
   if (SystemState == BACKWARD){
     printf("Starting backward handler");
     // print("Backawrd: handleBackward"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting Backward function
-      trotBackward();
-    }
-    else {
-      // calls walking Backward function
-      walkBackward();
-    }
+    moveBackward(trot);
   }
   else 
     printf("exiting handleBackward");
     return;
 }
 
-void handleLeft(SystemState){
+void handleLeft(SystemState state, bool trot){
   if (SystemState == LEFT){
     printf("Starting left handler");
-    // print("Left: handleLeft"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting Left function
-      trotLeft();
-    }
-    else {
-      // calls walking Left function
-      walkLeft();
-    }
+    moveLeft(tor);
   }
   else 
     printf("exiting handleLeft");
     return;
 }
 
-void handleRight(SystemState){
+void handleRight(SystemState state, bool trot){
     if (SystemState == RIGHT){
     printf("Starting right handler");
-    // print("Right: handleRight"); //debugging
-    if (checkGaitTrot()){
-      // calls trotting Right function
-      trotRight();
-    }
-    else {
-      // calls walking Right function
-      walkRight();
-    }
+    moveRight(trot);
   }
   else 
     printf("exiting handleRight");
@@ -505,7 +470,7 @@ void handleRight(SystemState){
 
 // Reset functions
 // Restart controller and PWM signals
-void handleReset(SystemState){
+void handleReset(SystemState state, bool trot){
   if (SystemState == RESET){
     printf("Starting reset handler");
     Serial.println("SYSTEM RESET INITIATED");
@@ -568,20 +533,21 @@ bool checkReset(int ch4, bool validReceiver) {
 // Motion state based on rx right stick values
 // Checks if stick value is within assigned range and returns approproate state
 SystemState checkMotionState(int x, int y){
-  if (y > StickSensitivity && y > abs(x) + DiagonalTolerance) {return FORWARD}
-  else if (y < -StickSensitivity && -y > abs(x) + DiagonalTolerance) {return BACKWARD}
-  else if (x < -StickSensitivity && -x > abs(y) + DiagonalTolerance) {return LEFT}
-  else if (x > StickSensitivity && x > abs(y) + DiagonalTolerance) {return RIGHT}
-  else if (!receiverValid || !receiverArmed ||resetRequested) {return RESET}
-  else {return IDLE}
+  if (!valid || !armed) {return IDLE;}
+  // Stay safe in IDLE if signal is lost or unarmed
+  if (resetReq) {return RESET;}
+  if (y > StickSensitivity && y > abs(x) + DiagonalTolerance) { return FORWARD; }
+  if (y < -StickSensitivity && -y > abs(x) + DiagonalTolerance) { return BACKWARD; }
+  if (x < -StickSensitivity && -x > abs(y) + DiagonalTolerance) { return LEFT; }
+  if (x > StickSensitivity && x > abs(y) + DiagonalTolerance) { return RIGHT; }
+  return IDLE;
 }
 
 // Gait based on rx left stick values
 // default is walking gait, defined in setup
 // checks if trot is enabled, if not, walking gait
 bool checkGaitTrot(void){
-  if (ch3 > GaitSensitivity) {return true}
-  else {return false}
+  return ch3 > GaitSensitivity;
 }
 
 void printMovement(Movement movement) {
@@ -655,7 +621,7 @@ void loop() {
     validCH4;
 
   // checkers
-  checkGaitType();
+  checkGaitTrot();
   checkMotionState();
 
 // Serial Monitor diagnostics
