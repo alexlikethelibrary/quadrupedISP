@@ -71,7 +71,7 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define TROT_C_TURN 15
 #define TROT_SPEED 200
 
-
+// did not add these to new code
 bool walkingEnabled = false;
 bool neutralEnabled = false;
 bool trotEnabled = false;
@@ -279,8 +279,9 @@ void setLegC(int leg, float offset) {
   );
 }
 
-
+// takes in x and y of joystick, returns state
 // Determine movement from joystick position
+// refactored heavily into new statemachine method
 Movement getMovement(int x, int y) {
 
   // Forward

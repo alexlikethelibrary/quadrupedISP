@@ -3,3 +3,5 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+arduinoExamples/cam_web_server_simplified_esp32s3/verification.h
+arduinoExamples/CameraWebServer/verification.h

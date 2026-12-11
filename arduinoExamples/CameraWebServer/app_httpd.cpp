@@ -386,8 +386,8 @@ static esp_err_t cmd_handler(httpd_req_t *req) {
     res = s->set_raw_gma(s, val);
   } else if (!strcmp(variable, "lenc")) {
     res = s->set_lenc(s, val);
-  } else if (!strcmp(variable, "special_effect")) {
-    res = s->set_special_effect(s, val);
+  //} else if (!strcmp(variable, "special_effect")) {
+  //  res = s->set_special_effect(s, val);
   } else if (!strcmp(variable, "wb_mode")) {
     res = s->set_wb_mode(s, val);
   } else if (!strcmp(variable, "ae_level")) {
@@ -455,6 +455,8 @@ static esp_err_t status_handler(httpd_req_t *req) {
     p += print_reg(p, end, s, 0x132, 0xFF);
   }
 
+
+/*
   p += snprintf(p, end - p, "\"xclk\":%u,", s->xclk_freq_hz / 1000000);
   p += snprintf(p, end - p, "\"pixformat\":%u,", s->pixformat);
   p += snprintf(p, end - p, "\"framesize\":%u,", s->status.framesize);
@@ -463,7 +465,7 @@ static esp_err_t status_handler(httpd_req_t *req) {
   p += snprintf(p, end - p, "\"contrast\":%d,", s->status.contrast);
   p += snprintf(p, end - p, "\"saturation\":%d,", s->status.saturation);
   p += snprintf(p, end - p, "\"sharpness\":%d,", s->status.sharpness);
-  p += snprintf(p, end - p, "\"special_effect\":%u,", s->status.special_effect);
+  // p += snprintf(p, end - p, "\"special_effect\":%u,", s->status.special_effect);
   p += snprintf(p, end - p, "\"wb_mode\":%u,", s->status.wb_mode);
   p += snprintf(p, end - p, "\"awb\":%u,", s->status.awb);
   p += snprintf(p, end - p, "\"awb_gain\":%u,", s->status.awb_gain);
@@ -482,6 +484,8 @@ static esp_err_t status_handler(httpd_req_t *req) {
   p += snprintf(p, end - p, "\"vflip\":%u,", s->status.vflip);
   p += snprintf(p, end - p, "\"dcw\":%u,", s->status.dcw);
   p += snprintf(p, end - p, "\"colorbar\":%u", s->status.colorbar);
+*/
+
 #if defined(LED_GPIO_NUM)
   p += snprintf(p, end - p, ",\"led_intensity\":%u", led_duty);
 #else

@@ -10,8 +10,12 @@
 // ===========================
 // Enter your WiFi credentials
 // ===========================
-const char *ssid = "**********";
-const char *password = "**********";
+// using existing network
+const char *ssid = "home_network";
+const char *password = "home_pass";
+
+//const char* ap_ssid = "school_network";
+//const char* ap_pass = "school_pass";
 
 void startCameraServer();
 void setupLedFlash();
@@ -106,8 +110,9 @@ void setup() {
 #if defined(LED_GPIO_NUM)
   setupLedFlash();
 #endif
-
+// using existing network
   WiFi.begin(ssid, password);
+  //WiFi.softAP(ap_ssid, ap_pass);
   WiFi.setSleep(false);
 
   Serial.print("WiFi connecting");
