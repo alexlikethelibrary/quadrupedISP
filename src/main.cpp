@@ -37,15 +37,19 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define I2C_SDA D4
 #define I2C_SCL D5
 // Servos 
+// Leg 1
 #define S1A 0
 #define S1B 1
 #define S1C 2
+// Leg 4
 #define S2A 13
 #define S2B 14
 #define S2C 15
+// Leg 3
 #define S3A 8
 #define S3B 9
 #define S3C 10
+// Leg 2
 #define S4A 4
 #define S4B 5
 #define S4C 6
@@ -55,18 +59,22 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define S_FREQ 50
 #define S_MIN 150
 #define S_MAX 600
-#define S1A_HOME 45
-#define S1B_HOME 90
-#define S1C_HOME 90
-#define S2A_HOME 45
-#define S2B_HOME 90
-#define S2C_HOME 90
-#define S3A_HOME 45
-#define S3B_HOME 90
-#define S3C_HOME 90
-#define S4A_HOME 45
-#define S4B_HOME 90
-#define S4C_HOME 90
+// Leg 1
+#define S1A_HOME 95
+#define S1B_HOME 85
+#define S1C_HOME 50
+// Leg 4
+#define S2A_HOME 10
+#define S2B_HOME 135//55
+#define S2C_HOME 50
+// Leg 3
+#define S3A_HOME 70
+#define S3B_HOME 75
+#define S3C_HOME 75
+// Leg 2
+#define S4A_HOME 0
+#define S4B_HOME 45//135
+#define S4C_HOME 70
 
 // Servo directions
 #define S1A_DIR 1
@@ -112,28 +120,19 @@ bool resetTimerActive = false;
 
 unsigned long resetStartTime = 0;
 
-
 // Motor channel arrays
 const int motorA[4] = {S1A, S2A, S3A, S4A};
-
 const int motorB[4] = {S1B, S2B, S3B, S4B};
-
 const int motorC[4] = {S1C, S2C, S3C, S4C};
-
 
 // Motor home arrays
 const int homeA[4] = {S1A_HOME, S2A_HOME, S3A_HOME, S4A_HOME};
-
 const int homeB[4] = {S1B_HOME, S2B_HOME, S3B_HOME, S4B_HOME};
-
 const int homeC[4] = {S1C_HOME, S2C_HOME, S3C_HOME, S4C_HOME};
-
 
 // Motor direction arrays
 const int dirA[4] = {S1A_DIR, S2A_DIR, S3A_DIR, S4A_DIR};
-
 const int dirB[4] = {S1B_DIR, S2B_DIR, S3B_DIR, S4B_DIR};
-
 const int dirC[4] = {S1C_DIR, S2C_DIR, S3C_DIR, S4C_DIR};
 
 // Current C motor offsets
@@ -661,9 +660,22 @@ void loop() {
              ch3 <= GaitSensitivity &&
              ch4 <= ResetSensitivity) {
     receiverArmed = true;
+
+    // Latch neutralEnabled permanently on first neutral detection and home the legs once
+    if (!neutralEnabled) {
+      neutralEnabled = true;
+      if (pcaReady) {
+        setAllNeutral();
+        Serial.println("NEUTRAL ENABLED - HOME POSITION COMMANDED");
+      }
+    }
   }
 
   SystemState currentState = checkMotionState(ch1, ch2, receiverValid, receiverArmed, resetRequested);
+
+  bool hasMovementInput = (currentState == FORWARD || currentState == BACKWARD ||currentState == LEFT || currentState == RIGHT);
+
+  walkingEnabled = hasMovementInput || (activeMovement != IDLE) || stopping;
 
   if (walkingEnabled && pcaReady) {
     switch (currentState) {
@@ -674,6 +686,7 @@ void loop() {
       case RIGHT:    handleRight(currentState, trotEnabled); break;
       case RESET:    handleReset(currentState, trotEnabled); break;
     }
+  }
 
 // Serial Monitor diagnostics
   if (millis() - lastSerialPrint >= 250) {
@@ -718,6 +731,5 @@ void loop() {
     Serial.println();
 
     lastSerialPrint = millis();
-    }
   }
 }
