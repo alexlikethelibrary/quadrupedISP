@@ -42,9 +42,9 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define S1B 1
 #define S1C 2
 // Leg 4
-#define S2A 13
-#define S2B 14
-#define S2C 15
+#define S2A 12
+#define S2B 13
+#define S2C 14
 // Leg 3
 #define S3A 8
 #define S3B 9
@@ -64,16 +64,16 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
 #define S1B_HOME 85
 #define S1C_HOME 50
 // Leg 4
-#define S2A_HOME 10
+#define S2A_HOME 0
 #define S2B_HOME 135//55
-#define S2C_HOME 50
+#define S2C_HOME 70
 // Leg 3
 #define S3A_HOME 70
 #define S3B_HOME 75
 #define S3C_HOME 75
 // Leg 2
 #define S4A_HOME 0
-#define S4B_HOME 45//135
+#define S4B_HOME 55//135
 #define S4C_HOME 70
 
 // Servo directions
